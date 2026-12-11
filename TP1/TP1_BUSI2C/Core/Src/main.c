@@ -31,7 +31,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define MPU_ADDR  (0x68 << 1)
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -132,7 +132,7 @@ int main(void)
 	/* USER CODE BEGIN 2 */
 
 	setvbuf(stdout, NULL, _IONBF, 0);
-	printf("\r\n=== TP1 BMP280 ===\r\n");
+	printf("\r\n=== TP1 BMP280 + MPU9250 ===\r\n");
 
 	HAL_StatusTypeDef st;
 
@@ -178,6 +178,21 @@ int main(void)
 	printf("T1=%u T2=%d T3=%d\r\n", dig_T1, dig_T2, dig_T3);
 	printf("P1=%u P2=%d P3=%d P4=%d P5=%d P6=%d P7=%d P8=%d P9=%d\r\n",
 	       dig_P1, dig_P2, dig_P3, dig_P4, dig_P5, dig_P6, dig_P7, dig_P8, dig_P9);
+
+	/* --- MPU9250 : identification --- */
+	uint8_t who = 0;
+	reg = 0x75;
+	st = HAL_I2C_Master_Transmit(&hi2c1, MPU_ADDR, &reg, 1, HAL_MAX_DELAY);
+	if (st != HAL_OK) printf("Erreur Transmit MPU (%d)\r\n", st);
+	HAL_I2C_Master_Receive(&hi2c1, MPU_ADDR, &who, 1, HAL_MAX_DELAY);
+	printf("WHO_AM_I = 0x%02X -> %s\r\n", who, who == 0x71 ? "OK" : "ERREUR");
+
+	/* --- MPU9250 : reveil + echelle +-2g --- */
+	uint8_t wake[2] = { 0x6B, 0x00 };   // PWR_MGMT_1 = 0 : sort du mode veille
+	HAL_I2C_Master_Transmit(&hi2c1, MPU_ADDR, wake, 2, HAL_MAX_DELAY);
+	HAL_Delay(100);
+	uint8_t acfg[2] = { 0x1C, 0x00 };   // ACCEL_CONFIG : +-2g
+	HAL_I2C_Master_Transmit(&hi2c1, MPU_ADDR, acfg, 2, HAL_MAX_DELAY);
 	/* USER CODE END 2 */
 
 	/* Infinite loop */
@@ -201,6 +216,23 @@ int main(void)
 		int32_t  T = bmp280_compensate_T_int32(adc_T);
 		uint32_t P = bmp280_compensate_P_int32(adc_P);
 		printf("T = %ld.%02ld C   P = %lu.%02lu hPa\r\n", T/100, T%100, P/100, P%100);
+
+		/* --- MPU9250 : acceleration --- */
+		uint8_t acc[6];
+		uint8_t ra = 0x3B;                  // ACCEL_XOUT_H
+		HAL_I2C_Master_Transmit(&hi2c1, MPU_ADDR, &ra, 1, HAL_MAX_DELAY);
+		HAL_I2C_Master_Receive (&hi2c1, MPU_ADDR, acc, 6, HAL_MAX_DELAY);
+
+		int16_t ax = (int16_t)(acc[0] << 8 | acc[1]);
+		int16_t ay = (int16_t)(acc[2] << 8 | acc[3]);
+		int16_t az = (int16_t)(acc[4] << 8 | acc[5]);
+
+		// conversion en mg sans flottant : 16384 LSB = 1 g
+		int32_t ax_mg = (int32_t)ax * 1000 / 16384;
+		int32_t ay_mg = (int32_t)ay * 1000 / 16384;
+		int32_t az_mg = (int32_t)az * 1000 / 16384;
+		printf("Acc brut : X=%d Y=%d Z=%d  |  X=%ld mg Y=%ld mg Z=%ld mg\r\n",
+		       ax, ay, az, ax_mg, ay_mg, az_mg);
 
 		HAL_Delay(1000);
 	}
