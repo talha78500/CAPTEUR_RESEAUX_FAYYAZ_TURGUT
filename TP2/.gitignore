@@ -1,0 +1,6 @@
+TP2_STM32/Debug/
+__pycache__/
+# Documents de cours (non redistribués)
+*MOODLE*.pdf
+bst-bmp280-ds001*.pdf
+BMP280_simple.zip
